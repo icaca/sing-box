@@ -3,7 +3,7 @@ is_warp_wgcf_bin=$is_core_dir/bin/wgcf
 is_warp_def_public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
 is_warp_def_endpoint=engage.cloudflareclient.com:2408
 is_warp_list=(
-    "安装 wgcf"
+    "一键配置 WARP"
     "导入 wgcf 配置文件"
     "设置密钥"
     "添加域名"
@@ -20,9 +20,12 @@ warp_set() {
     if [[ ! $is_warp_do ]]; then
         is_tmp_list=("${is_warp_list[@]}")
         ask list is_warp_pick null "\n请选择 WARP 操作:\n"
-        is_warp_do=$(echo wgcf import key add del list off | cut -d ' ' -f $REPLY)
+        is_warp_do=$(echo auto import key add del list off | cut -d ' ' -f $REPLY)
     fi
     case $is_warp_do in
+    auto)
+        warp_auto "${@:2}"
+        ;;
     wgcf)
         warp_wgcf
         ;;
@@ -43,13 +46,59 @@ warp_set() {
         msg "\n已关闭 WARP 分流.\n"
         ;;
     *)
-        err "无法识别 ($1), 请使用: $is_core warp [wgcf | import | key | add | del | list | off]"
+        err "无法识别 ($1), 请使用: $is_core warp [auto | wgcf | import | key | add | del | list | off]"
         ;;
     esac
 }
 
-# install wgcf; register is done by user.
+# one-key setup: download wgcf, register, generate, import, optional domains
+warp_auto() {
+    is_warp_auto=1
+    [[ ! -x $is_warp_wgcf_bin ]] && warp_wgcf
+    is_warp_profile=$is_core_dir/wgcf-profile.conf
+    if [[ -f $is_warp_profile ]]; then
+        msg "\n检测到已有配置: $is_warp_profile, 直接导入 (如需重新注册请先删除 $is_core_dir/wgcf-*)"
+    else
+        (
+            cd "$is_core_dir" || exit 1
+            if [[ ! -f wgcf-account.toml ]]; then
+                msg "\n正在注册 WARP 账号..."
+                "$is_warp_wgcf_bin" register --accept-tos || exit 1
+                [[ -f wgcf-account.toml ]] && chmod 600 wgcf-account.toml
+            fi
+            msg "\n正在生成 WARP 配置..."
+            "$is_warp_wgcf_bin" generate || exit 1
+            [[ -f wgcf-profile.conf ]] && chmod 600 wgcf-profile.conf
+        ) || err "WARP 注册或生成配置失败, 请稍后重试, 或使用 $is_core warp key 手动设置密钥."
+    fi
+    [[ ! -f $is_warp_profile ]] && err "未找到生成的配置文件: $is_warp_profile"
+    if [[ $# -gt 0 ]]; then
+        is_warp_auto_domains=$(sed 's/，/ /g; s/,/ /g' <<<"$*")
+        if [[ ${is_warp_auto_domains//[[:space:]]/} ]]; then
+            is_warp_no_restart=1
+            warp_import "$is_warp_profile"
+            is_warp_no_restart=
+            warp_domain add "$is_warp_auto_domains"
+        else
+            warp_import "$is_warp_profile"
+            warp_status
+        fi
+    else
+        warp_import "$is_warp_profile"
+        echo -ne "请输入要走 WARP 的域名 (多个用空格或逗号分隔, 直接回车跳过): "
+        read -r is_warp_domains
+        is_warp_auto_domains=$(sed 's/，/ /g; s/,/ /g' <<<"$is_warp_domains")
+        if [[ ${is_warp_auto_domains//[[:space:]]/} ]]; then
+            warp_domain add "$is_warp_auto_domains"
+        else
+            warp_status
+        fi
+    fi
+}
+
+# install wgcf
 warp_wgcf() {
+    mkdir -p "$is_core_dir/bin"
     is_wgcf_ver=$(_wget -qO- "https://api.github.com/repos/$is_warp_wgcf_repo/releases/latest?v=$RANDOM" | grep tag_name | grep -E -o 'v([0-9.]+)')
     [[ ! $is_wgcf_ver ]] && err "获取 wgcf 最新版本失败."
     is_wgcf_tmp=$is_warp_wgcf_bin.tmp
@@ -60,11 +109,13 @@ warp_wgcf() {
     mv -f $is_wgcf_tmp $is_warp_wgcf_bin
     chmod +x $is_warp_wgcf_bin
     _green "\n已安装 wgcf $is_wgcf_ver: $is_warp_wgcf_bin\n"
-    msg "请自行注册并生成配置:"
-    msg "  $(_green "cd $is_core_dir")"
-    msg "  $(_green "$is_warp_wgcf_bin register --accept-tos")"
-    msg "  $(_green "$is_warp_wgcf_bin generate")"
-    msg "然后导入: $(_green "$is_core warp import $is_core_dir/wgcf-profile.conf")\n"
+    [[ ! $is_warp_auto ]] && {
+        msg "请自行注册并生成配置, 或直接运行 $(_green "$is_core warp auto"):"
+        msg "  $(_green "cd $is_core_dir")"
+        msg "  $(_green "$is_warp_wgcf_bin register --accept-tos")"
+        msg "  $(_green "$is_warp_wgcf_bin generate")"
+        msg "然后导入: $(_green "$is_core warp import $is_core_dir/wgcf-profile.conf")\n"
+    }
 }
 
 # import wgcf-profile.conf
@@ -107,11 +158,11 @@ warp_key() {
 
 # add or del domains
 warp_domain() {
-    is_warp_domains=$(tr ',' ' ' <<<"${@:2}")
+    is_warp_domains=$(sed 's/，/ /g; s/,/ /g' <<<"${*:2}")
     [[ ! $is_warp_domains ]] && {
         echo -ne "请输入域名 (多个用空格或逗号分隔, 例如 example.com):"
         read -r is_warp_domains
-        is_warp_domains=$(tr ',' ' ' <<<"$is_warp_domains")
+        is_warp_domains=$(sed 's/，/ /g; s/,/ /g' <<<"$is_warp_domains")
         [[ ! $is_warp_domains ]] && err "未输入域名."
     }
     # remove scheme, path, port and leading *. or .
@@ -119,7 +170,7 @@ warp_domain() {
     is_warp_domains=$(for v in "${is_warp_arr[@]}"; do sed -E 's#^.*://##;s#/.*##;s#:[0-9]+$##;s#^\*?\.##' <<<"${v,,}"; done | jq -R -c -s 'split("\n")|map(select(.!=""))')
     [[ $is_warp_domains == '[]' ]] && err "未输入有效的域名."
     if [[ $1 == 'add' ]]; then
-        [[ ! $(jq '.endpoints[]?|select(.tag=="warp")|.tag' $is_config_json) ]] && err "请先设置 WARP 密钥: $is_core warp key 或 $is_core warp import"
+        [[ ! $(jq '.endpoints[]?|select(.tag=="warp")|.tag' $is_config_json) ]] && err "请先设置 WARP 密钥: $is_core warp auto 或 $is_core warp key"
         is_warp_list_json=$(jq -c --argjson d "$is_warp_domains" '[.route.rules[]?|select(.outbound=="warp")|.domain_suffix[]?] + $d|unique' $is_config_json)
     else
         is_warp_list_json=$(jq -c --argjson d "$is_warp_domains" '[.route.rules[]?|select(.outbound=="warp")|.domain_suffix[]?] - $d' $is_config_json)
@@ -169,7 +220,7 @@ warp_save() {
         err "配置测试失败, 未保存."
     fi
     mv -f $is_warp_tmp $is_config_json
-    manage restart &
+    [[ ! $is_warp_no_restart ]] && manage restart &
 }
 
 warp_status() {
