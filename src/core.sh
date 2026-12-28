@@ -1608,6 +1608,13 @@ update() {
         err "无法识别 ($1), 请使用: $is_core update [core | sh | caddy] [ver]"
         ;;
     esac
+    if [[ $is_update_name == 'sh' ]]; then
+        load download.sh
+        msg "\n开始更新 $is_show_name: $(_green "${2:-main}")\n"
+        download sh "$2"
+        msg "更新成功: $(_green https://github.com/$is_update_repo)\n"
+        return
+    fi
     [[ $2 ]] && is_new_ver=v${2#v}
     [[ $is_run_ver == $is_new_ver ]] && {
         msg "\n自定义版本和当前 $is_show_name 版本一样, 无需更新.\n"
