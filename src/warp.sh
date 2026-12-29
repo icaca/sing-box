@@ -1,7 +1,7 @@
 is_warp_wgcf_repo=ViRb3/wgcf
 is_warp_wgcf_bin=$is_core_dir/bin/wgcf
 is_warp_def_public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
-is_warp_def_endpoint=engage.cloudflareclient.com:2408
+is_warp_def_endpoint=162.159.192.1:2408
 is_warp_list=(
     "一键配置 WARP"
     "导入 wgcf 配置文件"
@@ -204,11 +204,12 @@ warp_save() {
         is_warp_host=${is_warp_host#[}
         is_warp_host=${is_warp_host%]}
         is_warp_port=${is_warp_endpoint##*:}
+        [[ ${is_warp_host,,} == 'engage.cloudflareclient.com' ]] && is_warp_host=162.159.192.1
         [[ ! $is_warp_host || ! $(is_test port $is_warp_port) ]] && err "Endpoint ($is_warp_endpoint) 格式错误, 例如: $is_warp_def_endpoint"
         is_warp_addr_json=$(jq -R -c 'split(",")|map(gsub("\\s";""))|map(select(.!=""))' <<<"$is_warp_addr")
         [[ $is_warp_addr_json == '[]' ]] && err "WARP 地址 ($is_warp_addr) 格式错误."
         is_warp_new_json=$(jq --arg k "$is_warp_private_key" --arg pub "$is_warp_public_key" --arg h "$is_warp_host" --argjson p $is_warp_port --argjson a "$is_warp_addr_json" '
-            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [{type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[{address:$h,port:$p,public_key:$pub,allowed_ips:["0.0.0.0/0","::/0"]}]}])' $is_config_json)
+            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [{type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[{address:$h,port:$p,public_key:$pub,persistent_keepalive_interval:25,allowed_ips:["0.0.0.0/0","::/0"]}]}])' $is_config_json)
         ;;
     esac
     [[ ! $is_warp_new_json ]] && err "无法生成配置."
