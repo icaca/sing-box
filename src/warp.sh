@@ -1,7 +1,7 @@
 is_warp_wgcf_repo=ViRb3/wgcf
 is_warp_wgcf_bin=$is_core_dir/bin/wgcf
 is_warp_def_public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
-is_warp_def_endpoint=162.159.192.1:2408
+is_warp_def_endpoint=engage.cloudflareclient.com:2408
 is_warp_list=(
     "一键配置 WARP"
     "导入 wgcf 配置文件"
@@ -204,7 +204,6 @@ warp_save() {
         is_warp_host=${is_warp_host#[}
         is_warp_host=${is_warp_host%]}
         is_warp_port=${is_warp_endpoint##*:}
-        [[ ${is_warp_host,,} == 'engage.cloudflareclient.com' ]] && is_warp_host=162.159.192.1
         [[ ! $is_warp_host || ! $(is_test port $is_warp_port) ]] && err "Endpoint ($is_warp_endpoint) 格式错误, 例如: $is_warp_def_endpoint"
         is_warp_addr_json=$(jq -R -c 'split(",")|map(gsub("\\s";""))|map(select(.!=""))' <<<"$is_warp_addr")
         [[ $is_warp_addr_json == '[]' ]] && err "WARP 地址 ($is_warp_addr) 格式错误."
