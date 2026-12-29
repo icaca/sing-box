@@ -23,6 +23,8 @@
 - 一键添加 VLESS-(WS/H2/HTTPUpgrade)-TLS
 - 一键添加 Trojan-(WS/H2/HTTPUpgrade)-TLS
 - 一键启用 BBR
+- 一键配置 WARP 域名分流
+- 支持 TCP/UDP 端口复用
 - 一键更改伪装网站
 - 一键更改 (端口/UUID/密码/域名/路径/加密方式/SNI/等...)
 - 还有更多...
@@ -40,6 +42,42 @@
 例如，添加一个配置仅需不到 1 秒！瞬间完成添加！其他操作亦是如此！
 
 脚本的参数非常高效率并且超级易用，请掌握参数的使用
+
+# 安装与更新
+
+安装：
+
+```bash
+bash <(wget -qO- -o- https://raw.githubusercontent.com/icaca/sing-box/main/install.sh)
+```
+
+更新脚本：
+
+```bash
+sing-box U
+```
+
+# WARP 域名分流
+
+需要 `sing-box >= 1.11.0`（支持交互菜单 `sing-box warp` 或快捷命令，域名支持空格或中英文逗号分隔，按 `domain_suffix` 匹配）：
+
+```bash
+# 一键安装 wgcf、注册并导入配置，可选直接添加走 WARP 的域名
+sing-box warp auto
+sing-box warp auto openai.com solscan.io
+
+# 导入已有 wgcf 配置 / 手动设置密钥
+sing-box warp import /etc/sing-box/wgcf-profile.conf
+sing-box warp key
+
+# 添加 / 删除走 WARP 的域名
+sing-box warp add solscan.io openai.com
+sing-box warp del openai.com
+
+# 查看状态 / 关闭 WARP
+sing-box warp list
+sing-box warp off
+```
 
 # 文档
 
@@ -83,6 +121,7 @@ Usage: sing-box [options]... [args]...
 
 进阶:
    dns [...]                                       设置 DNS
+   warp [auto|import|key|add|del|list|off] [...]   WARP 域名分流
    dd, ddel [name...]                              删除多个配置**
    fix [name]                                      修复一个配置
    fix-all                                         修复全部配置
@@ -110,6 +149,6 @@ Usage: sing-box [options]... [args]...
    h, help                                         显示此帮助界面
 
 谨慎使用 del, ddel, 此选项会直接删除配置; 无需确认
-反馈问题) https://github.com/233boy/sing-box/issues
+反馈问题) https://github.com/icaca/sing-box/issues
 文档(doc) https://233boy.com/sing-box/sing-box-script/
 ```
