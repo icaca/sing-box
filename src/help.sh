@@ -21,7 +21,7 @@ show_help() {
             "   d, del [name]                                   删除配置**"
             "   i, info [name]                                  查看配置"
             "   qr [name]                                       二维码信息"
-            "   url [name]                                      URL 信息"
+            "   url [name | all]                                URL 信息"
             "   log                                             查看日志"
             # "   logerr                                          查看错误日志\n"
             "更改:"

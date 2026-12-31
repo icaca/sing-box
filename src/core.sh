@@ -1552,6 +1552,28 @@ footer_msg() {
 
 # URL or qrcode
 url_qr() {
+    if [[ $1 == 'url' && $2 == 'all' ]]; then
+        local v url urls=() is_conf_list
+        is_conf_list=$(ls "$is_conf_dir" 2>/dev/null | grep '\.json$' | sed '/dynamic-port-.*-link/d')
+        [[ ! $is_conf_list ]] && err "无法找到任何配置文件."
+        get_ip
+        while IFS= read -r v; do
+            [[ ! $v ]] && continue
+            url=$(
+                is_dont_show_info=1
+                is_config_file="$v"
+                info "$v" >/dev/null
+                [[ $is_url ]] && printf '%s\n' "$is_url"
+            )
+            [[ $url ]] && urls+=("$url")
+        done <<<"$is_conf_list"
+        [[ ${#urls[@]} -eq 0 ]] && err "无法找到可导出的 URL 链接."
+        msg "\n------------- 全部 URL 链接 -------------\n"
+        printf '%s\n' "${urls[@]}"
+        msg
+        footer_msg
+        return
+    fi
     is_dont_show_info=1
     info $2
     if [[ $is_url ]]; then
