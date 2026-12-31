@@ -1550,26 +1550,250 @@ footer_msg() {
     ####### 要点13脸吗只会改我链接的小人 #######
 }
 
+yaml_quote() {
+    local s=${1//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '"%s"' "$s"
+}
+
+clash_node() {
+    local c_server c_port c_name c_base n=2
+    case $net in
+    ws | tcp | h2 | quic | http*)
+        if [[ $host ]]; then
+            c_server=$host
+            c_port=$is_https_port
+            c_name="$host-$net"
+        else
+            [[ $net == 'quic' ]] && return
+            c_server=${is_addr#[}
+            c_server=${c_server%]}
+            c_port=$port
+            c_name="$is_addr-$net"
+        fi
+        ;;
+    anytls)
+        if [[ $is_anytls_domain ]]; then
+            c_server=$is_anytls_domain
+            c_port=$port
+            c_name="$is_anytls_domain-$net"
+        else
+            c_server=${is_addr#[}
+            c_server=${c_server%]}
+            c_port=$port
+            c_name="$is_addr-$net"
+        fi
+        ;;
+    ss | trojan | hy* | tuic | reality | socks)
+        c_server=${is_addr#[}
+        c_server=${c_server%]}
+        c_port=$port
+        c_name="$is_addr-$net"
+        ;;
+    *)
+        return
+        ;;
+    esac
+
+    if [[ $is_clash_used_names ]] && grep -Fqx -- "$c_name" <<<"$is_clash_used_names"; then
+        c_base="${c_name}-${c_port}"
+        c_name=$c_base
+        while grep -Fqx -- "$c_name" <<<"$is_clash_used_names"; do
+            c_name="${c_base}-${n}"
+            ((n++))
+        done
+    fi
+    [[ $1 == '--with-name' ]] && printf 'NAME:%s\n' "$c_name"
+
+    case $net in
+    ws | tcp | h2 | http*)
+        if [[ $host ]]; then
+            printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+            printf '    type: %s\n' "$is_protocol"
+            printf '    server: %s\n' "$(yaml_quote "$c_server")"
+            printf '    port: %s\n' "$c_port"
+            case $is_protocol in
+            vmess)
+                printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
+                printf '    alterId: 0\n'
+                printf '    cipher: auto\n'
+                printf '    tls: true\n'
+                printf '    servername: %s\n' "$(yaml_quote "$host")"
+                ;;
+            vless)
+                printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
+                printf '    tls: true\n'
+                printf '    servername: %s\n' "$(yaml_quote "$host")"
+                ;;
+            trojan)
+                printf '    password: %s\n' "$(yaml_quote "$password")"
+                printf '    sni: %s\n' "$(yaml_quote "$host")"
+                ;;
+            esac
+            printf '    udp: true\n'
+            case $net in
+            ws)
+                printf '    network: ws\n'
+                printf '    ws-opts:\n'
+                printf '      path: %s\n' "$(yaml_quote "$path")"
+                printf '      headers:\n'
+                printf '        Host: %s\n' "$(yaml_quote "$host")"
+                ;;
+            httpupgrade)
+                printf '    network: ws\n'
+                printf '    ws-opts:\n'
+                printf '      path: %s\n' "$(yaml_quote "$path")"
+                printf '      v2ray-http-upgrade: true\n'
+                printf '      headers:\n'
+                printf '        Host: %s\n' "$(yaml_quote "$host")"
+                ;;
+            h2)
+                printf '    network: h2\n'
+                printf '    h2-opts:\n'
+                printf '      host:\n'
+                printf '        - %s\n' "$(yaml_quote "$host")"
+                printf '      path: %s\n' "$(yaml_quote "$path")"
+                ;;
+            esac
+        else
+            printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+            printf '    type: vmess\n'
+            printf '    server: %s\n' "$(yaml_quote "$c_server")"
+            printf '    port: %s\n' "$c_port"
+            printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
+            printf '    alterId: 0\n'
+            printf '    cipher: auto\n'
+            printf '    udp: true\n'
+            if [[ $net == 'ws' ]]; then
+                printf '    network: ws\n'
+                printf '    ws-opts:\n'
+                printf '      path: %s\n' "$(yaml_quote "$path")"
+            elif [[ $is_type == 'http' ]]; then
+                printf '    network: http\n'
+                printf '    http-opts:\n'
+                printf '      path:\n'
+                printf '        - "/"\n'
+            fi
+        fi
+        ;;
+    ss)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: ss\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    cipher: %s\n' "$(yaml_quote "$ss_method")"
+        printf '    password: %s\n' "$(yaml_quote "$ss_password")"
+        printf '    udp: true\n'
+        ;;
+    trojan)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: trojan\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    password: %s\n' "$(yaml_quote "$password")"
+        printf '    udp: true\n'
+        printf '    skip-cert-verify: true\n'
+        ;;
+    hy*)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: hysteria2\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    password: %s\n' "$(yaml_quote "$password")"
+        printf '    alpn:\n'
+        printf '      - h3\n'
+        printf '    skip-cert-verify: true\n'
+        [[ $is_sha256 ]] && printf '    fingerprint: %s\n' "$(yaml_quote "$is_sha256")"
+        ;;
+    tuic)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: tuic\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
+        printf '    password: %s\n' "$(yaml_quote "$password")"
+        printf '    alpn:\n'
+        printf '      - h3\n'
+        printf '    congestion-controller: bbr\n'
+        printf '    skip-cert-verify: true\n'
+        ;;
+    reality)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: vless\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
+        printf '    network: %s\n' "$is_net_type"
+        printf '    tls: true\n'
+        printf '    udp: true\n'
+        [[ $is_flow ]] && printf '    flow: %s\n' "$is_flow"
+        printf '    servername: %s\n' "$(yaml_quote "$is_servername")"
+        printf '    reality-opts:\n'
+        printf '      public-key: %s\n' "$(yaml_quote "$is_public_key")"
+        printf '    client-fingerprint: chrome\n'
+        ;;
+    anytls)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: anytls\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    password: %s\n' "$(yaml_quote "$password")"
+        if [[ $is_anytls_domain ]]; then
+            printf '    sni: %s\n' "$(yaml_quote "$is_anytls_domain")"
+        else
+            printf '    skip-cert-verify: true\n'
+        fi
+        printf '    udp: true\n'
+        ;;
+    socks)
+        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
+        printf '    type: socks5\n'
+        printf '    server: %s\n' "$(yaml_quote "$c_server")"
+        printf '    port: %s\n' "$c_port"
+        printf '    username: %s\n' "$(yaml_quote "$is_socks_user")"
+        printf '    password: %s\n' "$(yaml_quote "$is_socks_pass")"
+        printf '    udp: true\n'
+        ;;
+    esac
+}
+
 # URL or qrcode
 url_qr() {
     if [[ $1 == 'url' && $2 == 'all' ]]; then
-        local v url urls=() is_conf_list
+        local v url clash_yaml clash_name urls=() clash_nodes=() is_conf_list is_clash_used_names=""
         is_conf_list=$(ls "$is_conf_dir" 2>/dev/null | grep '\.json$' | sed '/dynamic-port-.*-link/d')
         [[ ! $is_conf_list ]] && err "无法找到任何配置文件."
         get_ip
         while IFS= read -r v; do
             [[ ! $v ]] && continue
-            url=$(
+            local item
+            item=$(
                 is_dont_show_info=1
                 is_config_file="$v"
                 info "$v" >/dev/null
-                [[ $is_url ]] && printf '%s\n' "$is_url"
+                if [[ $is_url ]]; then
+                    printf 'URL:%s\n' "$is_url"
+                    clash_node --with-name
+                fi
             )
+            [[ ! $item ]] && continue
+            url=$(sed -n '1s/^URL://p' <<<"$item")
             [[ $url ]] && urls+=("$url")
+            clash_name=$(sed -n '2s/^NAME://p' <<<"$item")
+            if [[ $clash_name ]]; then
+                is_clash_used_names+="${clash_name}"$'\n'
+                clash_yaml=$(sed '1,2d' <<<"$item")
+                clash_nodes+=("$clash_yaml")
+            fi
         done <<<"$is_conf_list"
         [[ ${#urls[@]} -eq 0 ]] && err "无法找到可导出的 URL 链接."
         msg "\n------------- 全部 URL 链接 -------------\n"
         printf '%s\n' "${urls[@]}"
+        if [[ ${#clash_nodes[@]} -gt 0 ]]; then
+            msg "\n------------- Clash (Mihomo) 配置 -------------\n"
+            printf 'proxies:\n'
+            printf '%s\n' "${clash_nodes[@]}"
+        fi
         msg
         footer_msg
         return
@@ -1580,6 +1804,12 @@ url_qr() {
         [[ $1 == 'url' ]] && {
             msg "\n------------- $is_config_name & URL 链接 -------------"
             msg "\n\e[${is_color}m${is_url}\e[0m\n"
+            local clash_yaml
+            clash_yaml=$(clash_node)
+            if [[ $clash_yaml ]]; then
+                msg "------------- Clash (Mihomo) 配置 -------------\n"
+                printf 'proxies:\n%s\n\n' "$clash_yaml"
+            fi
             footer_msg
         } || {
             link="https://233boy.github.io/tools/qr.html#${is_url}"
