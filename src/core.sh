@@ -1605,156 +1605,76 @@ clash_node() {
     fi
     [[ $1 == '--with-name' ]] && printf 'NAME:%s\n' "$c_name"
 
+    local c_fields
+    c_fields="name: $(yaml_quote "$c_name")"
     case $net in
     ws | tcp | h2 | http*)
         if [[ $host ]]; then
-            printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-            printf '    type: %s\n' "$is_protocol"
-            printf '    server: %s\n' "$(yaml_quote "$c_server")"
-            printf '    port: %s\n' "$c_port"
+            c_fields+=", type: $is_protocol, server: $(yaml_quote "$c_server"), port: $c_port"
             case $is_protocol in
             vmess)
-                printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
-                printf '    alterId: 0\n'
-                printf '    cipher: auto\n'
-                printf '    tls: true\n'
-                printf '    servername: %s\n' "$(yaml_quote "$host")"
+                c_fields+=", uuid: $(yaml_quote "$uuid"), alterId: 0, cipher: auto, tls: true, servername: $(yaml_quote "$host")"
                 ;;
             vless)
-                printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
-                printf '    tls: true\n'
-                printf '    servername: %s\n' "$(yaml_quote "$host")"
+                c_fields+=", uuid: $(yaml_quote "$uuid"), tls: true, servername: $(yaml_quote "$host")"
                 ;;
             trojan)
-                printf '    password: %s\n' "$(yaml_quote "$password")"
-                printf '    sni: %s\n' "$(yaml_quote "$host")"
+                c_fields+=", password: $(yaml_quote "$password"), sni: $(yaml_quote "$host")"
                 ;;
             esac
-            printf '    udp: true\n'
+            c_fields+=", udp: true"
             case $net in
             ws)
-                printf '    network: ws\n'
-                printf '    ws-opts:\n'
-                printf '      path: %s\n' "$(yaml_quote "$path")"
-                printf '      headers:\n'
-                printf '        Host: %s\n' "$(yaml_quote "$host")"
+                c_fields+=", network: ws, ws-opts: {path: $(yaml_quote "$path"), headers: {Host: $(yaml_quote "$host")}}"
                 ;;
             httpupgrade)
-                printf '    network: ws\n'
-                printf '    ws-opts:\n'
-                printf '      path: %s\n' "$(yaml_quote "$path")"
-                printf '      v2ray-http-upgrade: true\n'
-                printf '      headers:\n'
-                printf '        Host: %s\n' "$(yaml_quote "$host")"
+                c_fields+=", network: ws, ws-opts: {path: $(yaml_quote "$path"), v2ray-http-upgrade: true, headers: {Host: $(yaml_quote "$host")}}"
                 ;;
             h2)
-                printf '    network: h2\n'
-                printf '    h2-opts:\n'
-                printf '      host:\n'
-                printf '        - %s\n' "$(yaml_quote "$host")"
-                printf '      path: %s\n' "$(yaml_quote "$path")"
+                c_fields+=", network: h2, h2-opts: {host: [$(yaml_quote "$host")], path: $(yaml_quote "$path")}"
                 ;;
             esac
         else
-            printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-            printf '    type: vmess\n'
-            printf '    server: %s\n' "$(yaml_quote "$c_server")"
-            printf '    port: %s\n' "$c_port"
-            printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
-            printf '    alterId: 0\n'
-            printf '    cipher: auto\n'
-            printf '    udp: true\n'
+            c_fields+=", type: vmess, server: $(yaml_quote "$c_server"), port: $c_port, uuid: $(yaml_quote "$uuid"), alterId: 0, cipher: auto, udp: true"
             if [[ $net == 'ws' ]]; then
-                printf '    network: ws\n'
-                printf '    ws-opts:\n'
-                printf '      path: %s\n' "$(yaml_quote "$path")"
+                c_fields+=", network: ws, ws-opts: {path: $(yaml_quote "$path")}"
             elif [[ $is_type == 'http' ]]; then
-                printf '    network: http\n'
-                printf '    http-opts:\n'
-                printf '      path:\n'
-                printf '        - "/"\n'
+                c_fields+=", network: http, http-opts: {path: [\"/\"]}"
             fi
         fi
         ;;
     ss)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: ss\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    cipher: %s\n' "$(yaml_quote "$ss_method")"
-        printf '    password: %s\n' "$(yaml_quote "$ss_password")"
-        printf '    udp: true\n'
+        c_fields+=", type: ss, server: $(yaml_quote "$c_server"), port: $c_port, cipher: $(yaml_quote "$ss_method"), password: $(yaml_quote "$ss_password"), udp: true"
         ;;
     trojan)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: trojan\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    password: %s\n' "$(yaml_quote "$password")"
-        printf '    udp: true\n'
-        printf '    skip-cert-verify: true\n'
+        c_fields+=", type: trojan, server: $(yaml_quote "$c_server"), port: $c_port, password: $(yaml_quote "$password"), udp: true, skip-cert-verify: true"
         ;;
     hy*)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: hysteria2\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    password: %s\n' "$(yaml_quote "$password")"
-        printf '    alpn:\n'
-        printf '      - h3\n'
-        printf '    skip-cert-verify: true\n'
-        [[ $is_sha256 ]] && printf '    fingerprint: %s\n' "$(yaml_quote "$is_sha256")"
+        c_fields+=", type: hysteria2, server: $(yaml_quote "$c_server"), port: $c_port, password: $(yaml_quote "$password"), alpn: [h3], skip-cert-verify: true"
+        [[ $is_sha256 ]] && c_fields+=", fingerprint: $(yaml_quote "$is_sha256")"
         ;;
     tuic)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: tuic\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
-        printf '    password: %s\n' "$(yaml_quote "$password")"
-        printf '    alpn:\n'
-        printf '      - h3\n'
-        printf '    congestion-controller: bbr\n'
-        printf '    skip-cert-verify: true\n'
+        c_fields+=", type: tuic, server: $(yaml_quote "$c_server"), port: $c_port, uuid: $(yaml_quote "$uuid"), password: $(yaml_quote "$password"), alpn: [h3], congestion-controller: bbr, skip-cert-verify: true"
         ;;
     reality)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: vless\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    uuid: %s\n' "$(yaml_quote "$uuid")"
-        printf '    network: %s\n' "$is_net_type"
-        printf '    tls: true\n'
-        printf '    udp: true\n'
-        [[ $is_flow ]] && printf '    flow: %s\n' "$is_flow"
-        printf '    servername: %s\n' "$(yaml_quote "$is_servername")"
-        printf '    reality-opts:\n'
-        printf '      public-key: %s\n' "$(yaml_quote "$is_public_key")"
-        printf '    client-fingerprint: chrome\n'
+        c_fields+=", type: vless, server: $(yaml_quote "$c_server"), port: $c_port, uuid: $(yaml_quote "$uuid"), network: $is_net_type, tls: true, udp: true"
+        [[ $is_flow ]] && c_fields+=", flow: $is_flow"
+        c_fields+=", servername: $(yaml_quote "$is_servername"), reality-opts: {public-key: $(yaml_quote "$is_public_key")}, client-fingerprint: chrome"
         ;;
     anytls)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: anytls\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    password: %s\n' "$(yaml_quote "$password")"
+        c_fields+=", type: anytls, server: $(yaml_quote "$c_server"), port: $c_port, password: $(yaml_quote "$password")"
         if [[ $is_anytls_domain ]]; then
-            printf '    sni: %s\n' "$(yaml_quote "$is_anytls_domain")"
+            c_fields+=", sni: $(yaml_quote "$is_anytls_domain")"
         else
-            printf '    skip-cert-verify: true\n'
+            c_fields+=", skip-cert-verify: true"
         fi
-        printf '    udp: true\n'
+        c_fields+=", udp: true"
         ;;
     socks)
-        printf '  - name: %s\n' "$(yaml_quote "$c_name")"
-        printf '    type: socks5\n'
-        printf '    server: %s\n' "$(yaml_quote "$c_server")"
-        printf '    port: %s\n' "$c_port"
-        printf '    username: %s\n' "$(yaml_quote "$is_socks_user")"
-        printf '    password: %s\n' "$(yaml_quote "$is_socks_pass")"
-        printf '    udp: true\n'
+        c_fields+=", type: socks5, server: $(yaml_quote "$c_server"), port: $c_port, username: $(yaml_quote "$is_socks_user"), password: $(yaml_quote "$is_socks_pass"), udp: true"
         ;;
     esac
+    printf '  - {%s}\n' "$c_fields"
 }
 
 # URL or qrcode
