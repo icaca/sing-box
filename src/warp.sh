@@ -239,7 +239,7 @@ warp_status() {
     fi
     [[ -f $is_warp_wgcf_bin ]] && msg "wgcf\t\t= $is_warp_wgcf_bin"
     msg "走 WARP 的域名:"
-    is_warp_list_show=$(jq -r '.route.rules[]?|select(.outbound=="warp")|.domain_suffix[]?' $is_config_json)
+    is_warp_list_show=$(jq -r '[.route.rules[]?|select(.outbound=="warp")|.domain_suffix[]?]|join(" ")' $is_config_json)
     [[ $is_warp_list_show ]] && msg "$is_warp_list_show" || msg "(无)"
     msg
 }
