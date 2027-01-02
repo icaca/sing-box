@@ -243,7 +243,8 @@ warp_save() {
             is_warp_resolver=$(jq -r '(.route.default_domain_resolver | if type == "string" then . elif type == "object" then .server else empty end) // (.dns.servers[]?.tag // empty)' $is_config_json | head -n1)
         fi
         is_warp_new_json=$(jq --arg k "$is_warp_private_key" --arg pub "$is_warp_public_key" --arg h "$is_warp_host" --argjson p "$is_warp_port" --argjson a "$is_warp_addr_json" --argjson res "$is_warp_reserved_json" --arg dr "$is_warp_resolver" '
-            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [({type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[({address:$h,port:$p,public_key:$pub,persistent_keepalive_interval:25,allowed_ips:["0.0.0.0/0","::/0"]} + (if $res then {reserved:$res} else {} end))]} + (if $dr != "" then {domain_resolver:{server:$dr,strategy:"ipv4_only"}} else {} end))])' $is_config_json)
+            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [({type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[({address:$h,port:$p,public_key:$pub,persistent_keepalive_interval:25,allowed_ips:["0.0.0.0/0","::/0"]} + (if $res then {reserved:$res} else {} end))]} + (if $dr != "" then {domain_resolver:{server:$dr,strategy:"ipv4_only"}} else {} end))])
+            | if ([.route.rules[]?|select(.outbound=="warp")]|length) == 0 then .route.rules = ([{action:"sniff"},{domain_suffix:["challenges.cloudflare.com"],outbound:"warp"}] + (.route.rules // [] | map(select(. != {action:"sniff"})))) else . end' $is_config_json)
         ;;
     esac
     [[ ! $is_warp_new_json ]] && err "无法生成配置."
