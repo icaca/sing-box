@@ -1,7 +1,7 @@
 is_warp_wgcf_repo=ViRb3/wgcf
 is_warp_wgcf_bin=$is_core_dir/bin/wgcf
 is_warp_def_public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
-is_warp_def_endpoint=engage.cloudflareclient.com:2408
+is_warp_def_endpoint=engage.cloudflareclient.com:4500
 is_warp_list=(
     "一键配置 WARP"
     "导入 wgcf 配置文件"
@@ -16,6 +16,7 @@ warp_set() {
     if [[ $(echo -e "1.11.0\n$is_core_ver" | sort -V | head -n1) != '1.11.0' ]]; then
         err "当前 $is_core_name 版本 ($is_core_ver) 不支持 WARP 分流, 请先升级到 1.11.0 或更高版本."
     fi
+    [[ ! -f $is_config_json ]] && err "无法找到配置文件: $is_config_json"
     is_warp_do=${1,,}
     if [[ ! $is_warp_do ]]; then
         is_tmp_list=("${is_warp_list[@]}")
@@ -118,26 +119,47 @@ warp_wgcf() {
     }
 }
 
+# resolve 3-byte WARP reserved array from wgcf-account.toml
+warp_reserved_from_account() {
+    local f=$1 did tok cid bytes
+    [[ -f $f ]] || return 0
+    did=$(tr -d '\r' <"$f" | sed -nE "s/^[[:space:]]*device_id[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"].*/\1/p" | head -n1)
+    tok=$(tr -d '\r' <"$f" | sed -nE "s/^[[:space:]]*access_token[[:space:]]*=[[:space:]]*['\"]([^'\"]+)['\"].*/\1/p" | head -n1)
+    [[ $did && $tok ]] || return 0
+    cid=$(_wget -qO- --timeout=8 --tries=2 --header="Authorization: Bearer $tok" --header="User-Agent: okhttp/3.12.1" "https://api.cloudflareclient.com/v0a2158/reg/$did" 2>/dev/null | jq -r '.config.client_id // empty' 2>/dev/null)
+    [[ $cid ]] || return 0
+    bytes=$(printf '%s' "$cid" | base64 -d 2>/dev/null | od -An -tu1 -v 2>/dev/null | awk '{for(i=1;i<=NF;i++) printf "%s%s",(c++?",":""),$i}')
+    [[ $bytes =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] && echo "[$bytes]"
+}
+
 # import wgcf-profile.conf
 warp_import() {
     is_warp_file=$1
     [[ ! $is_warp_file ]] && ask string is_warp_file "请输入 wgcf 配置文件路径 (例如 $is_core_dir/wgcf-profile.conf):"
     [[ ! -f "$is_warp_file" ]] && err "无法找到文件: $is_warp_file"
     is_warp_private_key=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*PrivateKey[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
-    is_warp_addr=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*//p' | tr '\n' ',')
+    is_warp_addr=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*([^#]*).*/\1/p' | tr '\n' ',')
     is_warp_public_key=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*PublicKey[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
     is_warp_endpoint=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
+    [[ $is_warp_endpoint == 'engage.cloudflareclient.com:2408' ]] && is_warp_endpoint=$is_warp_def_endpoint
+    is_warp_reserved=
+    if [[ -f "$(dirname "$is_warp_file")/wgcf-account.toml" ]]; then
+        is_warp_reserved=$(warp_reserved_from_account "$(dirname "$is_warp_file")/wgcf-account.toml")
+    elif [[ -f "$is_core_dir/wgcf-account.toml" ]]; then
+        is_warp_reserved=$(warp_reserved_from_account "$is_core_dir/wgcf-account.toml")
+    fi
     [[ ! $is_warp_private_key || ! $is_warp_addr ]] && err "无法从 ($is_warp_file) 读取 PrivateKey 或 Address."
     warp_save
     msg "\n已导入 WARP 配置: $(_green $is_warp_file)\n"
 }
 
-# set key by hand; [private_key] [address,...] [public_key] [endpoint]
+# set key by hand; [private_key] [address,...] [public_key] [endpoint] [reserved]
 warp_key() {
     is_warp_private_key=$1
     is_warp_addr=$2
     is_warp_public_key=$3
     is_warp_endpoint=$4
+    is_warp_reserved=$5
     [[ ! $is_warp_private_key ]] && ask string is_warp_private_key "请输入 WARP 私钥 (PrivateKey):"
     [[ ! $is_warp_addr ]] && {
         echo -ne "请输入 WARP 地址 (Address, 多个用逗号分隔, 例如 172.16.0.2/32,2606:4700:110:8a36::1/128):"
@@ -165,9 +187,9 @@ warp_domain() {
         is_warp_domains=$(sed 's/，/ /g; s/,/ /g' <<<"$is_warp_domains")
         [[ ! $is_warp_domains ]] && err "未输入域名."
     }
-    # remove scheme, path, port and leading *. or .
+    # remove scheme, path, query, port, leading *. or . and trailing .
     read -ra is_warp_arr <<<"$is_warp_domains"
-    is_warp_domains=$(for v in "${is_warp_arr[@]}"; do sed -E 's#^.*://##;s#/.*##;s#:[0-9]+$##;s#^\*?\.##' <<<"${v,,}"; done | jq -R -c -s 'split("\n")|map(select(.!=""))')
+    is_warp_domains=$(for v in "${is_warp_arr[@]}"; do sed -E 's#^.*://##;s#[/?].*##;s#:[0-9]+$##;s#^\*?\.##;s#\.$##' <<<"${v,,}"; done | jq -R -c -s 'split("\n")|map(select(.!=""))')
     [[ $is_warp_domains == '[]' ]] && err "未输入有效的域名."
     if [[ $1 == 'add' ]]; then
         [[ ! $(jq '.endpoints[]?|select(.tag=="warp")|.tag' $is_config_json) ]] && err "请先设置 WARP 密钥: $is_core warp auto 或 $is_core warp key"
@@ -200,19 +222,29 @@ warp_save() {
     *)
         [[ ! $is_warp_public_key ]] && is_warp_public_key=$is_warp_def_public_key
         [[ ! $is_warp_endpoint ]] && is_warp_endpoint=$is_warp_def_endpoint
+        [[ $is_warp_endpoint != *:* ]] && err "Endpoint ($is_warp_endpoint) 格式错误, 例如: $is_warp_def_endpoint"
         is_warp_host=${is_warp_endpoint%:*}
-        is_warp_host=${is_warp_host#[}
-        is_warp_host=${is_warp_host%]}
         is_warp_port=${is_warp_endpoint##*:}
-        [[ ! $is_warp_host || ! $(is_test port $is_warp_port) ]] && err "Endpoint ($is_warp_endpoint) 格式错误, 例如: $is_warp_def_endpoint"
+        if [[ $is_warp_host == *:* ]]; then
+            [[ $is_warp_host == \[*\] ]] || err "Endpoint ($is_warp_endpoint) 格式错误, IPv6 请用方括号包裹, 例如: [2606:4700:d0::a29f:c001]:4500"
+            is_warp_host=${is_warp_host#[}
+            is_warp_host=${is_warp_host%]}
+        fi
+        [[ ! $is_warp_host || ! $(is_test port "$is_warp_port") ]] && err "Endpoint ($is_warp_endpoint) 格式错误, 例如: $is_warp_def_endpoint"
         is_warp_addr_json=$(jq -R -c 'split(",")|map(gsub("\\s";""))|map(select(.!=""))' <<<"$is_warp_addr")
         [[ $is_warp_addr_json == '[]' ]] && err "WARP 地址 ($is_warp_addr) 格式错误."
+        is_warp_reserved_json=null
+        if [[ $is_warp_reserved ]]; then
+            is_warp_reserved_clean=$(tr -d '[] \t' <<<"$is_warp_reserved")
+            [[ $is_warp_reserved_clean =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || err "WARP Reserved ($is_warp_reserved) 格式错误, 例如: 246,240,132"
+            is_warp_reserved_json="[$is_warp_reserved_clean]"
+        fi
         is_warp_resolver=
         if [[ $(echo -e "1.11.99\n$is_core_ver" | sort -V | head -n1) == '1.11.99' ]]; then
             is_warp_resolver=$(jq -r '(.route.default_domain_resolver | if type == "string" then . elif type == "object" then .server else empty end) // (.dns.servers[]?.tag // empty)' $is_config_json | head -n1)
         fi
-        is_warp_new_json=$(jq --arg k "$is_warp_private_key" --arg pub "$is_warp_public_key" --arg h "$is_warp_host" --argjson p $is_warp_port --argjson a "$is_warp_addr_json" --arg dr "$is_warp_resolver" '
-            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [({type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[{address:$h,port:$p,public_key:$pub,persistent_keepalive_interval:25,allowed_ips:["0.0.0.0/0","::/0"]}]} + (if $dr != "" then {domain_resolver:{server:$dr,strategy:"ipv4_only"}} else {} end))])' $is_config_json)
+        is_warp_new_json=$(jq --arg k "$is_warp_private_key" --arg pub "$is_warp_public_key" --arg h "$is_warp_host" --argjson p "$is_warp_port" --argjson a "$is_warp_addr_json" --argjson res "$is_warp_reserved_json" --arg dr "$is_warp_resolver" '
+            .endpoints = ((.endpoints // [] | map(select(.tag != "warp"))) + [({type:"wireguard",tag:"warp",mtu:1280,address:$a,private_key:$k,peers:[({address:$h,port:$p,public_key:$pub,persistent_keepalive_interval:25,allowed_ips:["0.0.0.0/0","::/0"]} + (if $res then {reserved:$res} else {} end))]} + (if $dr != "" then {domain_resolver:{server:$dr,strategy:"ipv4_only"}} else {} end))])' $is_config_json)
         ;;
     esac
     [[ ! $is_warp_new_json ]] && err "无法生成配置."
@@ -234,6 +266,8 @@ warp_status() {
         msg "状态\t\t= $(_green 已设置)"
         msg "地址 (Address)\t= $(jq -r '.address|join(", ")' <<<$is_warp_ep)"
         msg "Endpoint\t= $(jq -r '.peers[0]|"\(.address):\(.port)"' <<<$is_warp_ep)"
+        is_warp_res_show=$(jq -r '.peers[0].reserved // empty | @json' <<<$is_warp_ep)
+        [[ $is_warp_res_show ]] && msg "Reserved\t= $is_warp_res_show"
     else
         msg "状态\t\t= $(_red 未设置)"
     fi

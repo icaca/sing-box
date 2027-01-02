@@ -410,8 +410,8 @@ create() {
         is_server_config_json=$(jq "{$is_log,$is_dns,$is_ntp$is_outbounds}" <<<{})
         # keep warp endpoint and rules
         if [[ -f $is_config_json && $(jq '.endpoints[]?|select(.tag=="warp")|.tag' $is_config_json 2>/dev/null) ]]; then
-            is_warp_keep=$(jq -c '{endpoints:[.endpoints[]|select(.tag=="warp")],rules:[.route.rules[]?|select(.=={action:"sniff"} or .outbound=="warp")]}' $is_config_json)
-            is_server_config_json=$(jq --argjson w "$is_warp_keep" '.endpoints=$w.endpoints|if ($w.rules|length)>0 then .route.rules=$w.rules else . end' <<<$is_server_config_json)
+            is_warp_keep=$(jq -c '{endpoints:[.endpoints[]|select(.tag=="warp")],rules:[.route.rules[]?|select(.=={action:"sniff"} or .outbound=="warp")]}' $is_config_json 2>/dev/null)
+            [[ $is_warp_keep ]] && is_server_config_json=$(jq --argjson w "$is_warp_keep" '.endpoints=$w.endpoints|if ($w.rules|length)>0 then .route.rules=$w.rules else . end' <<<$is_server_config_json)
         fi
         cat <<<$is_server_config_json >$is_config_json
         manage restart &
