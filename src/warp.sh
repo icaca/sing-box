@@ -1,7 +1,7 @@
 is_warp_wgcf_repo=ViRb3/wgcf
 is_warp_wgcf_bin=$is_core_dir/bin/wgcf
 is_warp_def_public_key=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
-is_warp_def_endpoint=engage.cloudflareclient.com:4500
+is_warp_def_endpoint=engage.cloudflareclient.com:2408
 is_warp_list=(
     "一键配置 WARP"
     "导入 wgcf 配置文件"
@@ -141,7 +141,6 @@ warp_import() {
     is_warp_addr=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*([^#]*).*/\1/p' | tr '\n' ',')
     is_warp_public_key=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*PublicKey[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
     is_warp_endpoint=$(tr -d '\r' <"$is_warp_file" | sed -nE 's/^[[:space:]]*Endpoint[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' | head -n1)
-    [[ $is_warp_endpoint == 'engage.cloudflareclient.com:2408' ]] && is_warp_endpoint=$is_warp_def_endpoint
     is_warp_reserved=
     if [[ -f "$(dirname "$is_warp_file")/wgcf-account.toml" ]]; then
         is_warp_reserved=$(warp_reserved_from_account "$(dirname "$is_warp_file")/wgcf-account.toml")
@@ -226,7 +225,7 @@ warp_save() {
         is_warp_host=${is_warp_endpoint%:*}
         is_warp_port=${is_warp_endpoint##*:}
         if [[ $is_warp_host == *:* ]]; then
-            [[ $is_warp_host == \[*\] ]] || err "Endpoint ($is_warp_endpoint) 格式错误, IPv6 请用方括号包裹, 例如: [2606:4700:d0::a29f:c001]:4500"
+            [[ $is_warp_host == \[*\] ]] || err "Endpoint ($is_warp_endpoint) 格式错误, IPv6 请用方括号包裹, 例如: [2606:4700:d0::a29f:c001]:2408"
             is_warp_host=${is_warp_host#[}
             is_warp_host=${is_warp_host%]}
         fi
